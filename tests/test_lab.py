@@ -22,6 +22,9 @@ def lab(tmp_path):
         json.dump({"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}, f)
     with open(os.path.join(root, "sub", "b.ipynb"), "w") as f:
         json.dump({"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}, f)
+    with open(os.path.join(root, "data.csv"), "w") as f:
+        f.write("a,b\n1,2\n")
+    orig_cwd = os.getcwd()
     LabHandler.root = root
     httpd = serve_lab("127.0.0.1", 0, root, 100)
     port = httpd.server_address[1]
@@ -30,6 +33,7 @@ def lab(tmp_path):
     yield f"http://127.0.0.1:{port}", root
     httpd.shutdown()
     httpd.server_close()
+    os.chdir(orig_cwd)  # serve_lab pins cwd to the jail root — undo it
 
 
 def call(method, url, data=None, raw=None):
@@ -61,7 +65,7 @@ def test_files_browse_and_crud(lab):
     base, _ = lab
     _, _, root = call("GET", base + "/api/files")
     root = json.loads(root)
-    assert root["files"] == ["a.ipynb"]
+    assert root["files"] == ["a.ipynb", "data.csv"]  # all files, not just notebooks
     assert [d["path"] for d in root["dirs"]] == ["sub"]
 
     _, _, sub = call("GET", base + "/api/files?path=sub")
@@ -91,6 +95,23 @@ def test_search(lab):
     _, _, body = call("GET", base + "/api/search?q=sub%2Fb")
     assert json.loads(body)["results"] == ["sub/b.ipynb"]
     assert call("GET", base + "/api/search")[0] == 400
+
+
+def test_kernel_cwd_is_jail_root(lab):
+    """Relative paths in user code resolve inside --dir (pandas use case)."""
+    base, root = lab
+    assert os.path.realpath(os.getcwd()) == os.path.realpath(root)
+    sid = json.loads(call("POST", base + "/api/sessions", {})[2])["session_id"]
+    r = json.loads(call(
+        "POST", base + "/api/execute",
+        {"session_id": sid, "code": "open('data.csv').read().splitlines()[0]"},
+    )[2])
+    assert r["error"] is None and r["display"][0]["data"] == "'a,b'"
+    r = json.loads(call(
+        "POST", base + "/api/execute",
+        {"session_id": sid, "code": "import os; os.path.basename(os.getcwd())"},
+    )[2])
+    assert r["error"] is None and r["display"][0]["data"] == repr(os.path.basename(root))
 
 
 def test_query_string_api_routes(lab):

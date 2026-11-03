@@ -60,6 +60,8 @@ body {
 #search:focus { outline: 1px solid var(--accent); }
 #file-list li:hover { background: var(--border); }
 #file-list li.active { background: #1f6feb; }
+#file-list li.file-data { color: var(--muted); }
+#file-list li.file-data .file-hint { opacity: 0.75; font-style: italic; }
 
 #kernel-pill {
   padding: 10px 12px;

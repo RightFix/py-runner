@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+- File browser lists all files (csv, py, txt…) instead of only `.ipynb`;
+  notebooks stay clickable, data files render inert with a path hint.
+- Lab server pins its process cwd to `--dir` at startup, so relative paths
+  in kernel code (`pd.read_csv("data.csv")`) resolve inside the jail
+  regardless of where the CLI was launched; shared pylsp inherits the same
+  workspace root.
+
 ## [0.1.3]
 
 - Notebook GUI: `py-runner lab` serves a JupyterLab-like editor (vanilla

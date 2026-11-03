@@ -280,7 +280,7 @@ class LabHandler(KernelHandler):
         return abs_path
 
     def _handle_files(self):
-        """Immediate children of ?path=: subdirs + .ipynb files (Jupyter-like)."""
+        """Immediate children of ?path=: subdirs + all non-hidden files."""
         query = parse_qs(urlparse(self.path).query)
         sub = (query.get("path") or [""])[0]
         base = self.root if not sub else self._resolve(sub)
@@ -300,7 +300,7 @@ class LabHandler(KernelHandler):
             p = f"{rel}/{n}" if rel else n
             if os.path.isdir(full):
                 dirs.append({"name": n, "path": p})
-            elif n.endswith(".ipynb"):
+            else:
                 files.append(p)
         return self._send(200, {"path": rel, "dirs": sorted(dirs, key=lambda d: d["name"]),
                                "files": sorted(files), "root": self.root})
@@ -505,6 +505,12 @@ def serve_lab(host: str = "localhost", port: int = 8000,
     import threading
 
     LabHandler.root = os.path.realpath(root)
+    # Kernels run in-process, so pin the process cwd to the jail root:
+    # relative paths in user code (`pd.read_csv("data.csv")`) must resolve
+    # inside --dir, wherever the CLI was launched from. One fixed cwd for
+    # the server's whole life is safe with threaded sessions; the shared
+    # pylsp (spawned lazily) inherits this cwd as its workspace root too.
+    os.chdir(LabHandler.root)
     LabHandler.registry = SessionRegistry(max_sessions=max_sessions)
     httpd, extra = _serve_dual_stack(host, port, LabHandler)
     for srv in extra:
