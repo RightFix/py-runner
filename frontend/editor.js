@@ -107,7 +107,32 @@ export function createPythonEditor(parent, opts) {
       '.cm-dropCursor': { borderLeftColor: '#e6edf3' },
       '.cm-gutters': { backgroundColor: '#0a0d12', color: '#8b949e', border: 'none' },
       '.cm-activeLineGutter': { backgroundColor: 'transparent' },
-    }),
+      /* Dark popups: CM's base theme paints tooltips #f5f5f5 ("&light")
+       * while our text color is inherited light — invisible completion
+       * rows/hover docs. Override the whole tooltip surface explicitly. */
+      '.cm-tooltip': {
+        backgroundColor: '#161b22',
+        color: '#e6edf3',
+        border: '1px solid #30363d',
+        borderRadius: '6px',
+        boxShadow: '0 4px 16px rgba(0, 0, 0, 0.5)',
+      },
+      '.cm-tooltip.cm-tooltip-autocomplete > ul': { maxHeight: '14em' },
+      '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': {
+        backgroundColor: '#1f6feb',
+        color: '#ffffff',
+      },
+      '.cm-completionLabel': { color: 'inherit' },
+      '.cm-completionDetail': { color: '#8b949e', fontStyle: 'italic' },
+      '.cm-completionMatchedText': {
+        color: '#58a6ff',
+        fontWeight: '600',
+        textDecoration: 'none',
+      },
+      '.cm-completionInfo': { padding: '6px 10px', maxWidth: '420px' },
+      '.cm-tooltip-hover': { padding: '6px 10px', maxWidth: '480px' },
+      '.cm-tooltip-arrow': { display: 'none' },
+    }, { dark: true }),
   ];
 
   if (lsp) {

@@ -8,6 +8,10 @@
   in kernel code (`pd.read_csv("data.csv")`) resolve inside the jail
   regardless of where the CLI was launched; shared pylsp inherits the same
   workspace root.
+- Editor popups are dark-themed: completion dropdown, hover docs, and lint
+  tooltips were light-on-light (unreadable) because the CodeMirror theme was
+  registered as light; the theme is now dark with explicit palette-matched
+  tooltip/completion styling.
 
 ## [0.1.3]
 
