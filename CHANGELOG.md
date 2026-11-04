@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.4]
 
 - File browser lists all files (csv, py, txt…) instead of only `.ipynb`;
   notebooks stay clickable, data files render inert with a path hint.
