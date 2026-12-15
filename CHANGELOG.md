@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+- **Acode workspace bridge**: `py-runner-serve --dir DIR` pins the server's cwd
+  (like `py-runner lab`); `/health` now reports `cwd`.
+- `POST /sessions/{id}/files` seeds a jailed per-session data workspace from
+  an Acode notebook folder (count/size capped, traversal rejected, cleaned up
+  with the session). `/execute` temporarily chdirs into that workspace under
+  a global lock, so `pd.read_csv('data.csv')` works for `content://` notebooks
+  whose folder the Python process cannot see directly.
+- HTTP routes now ignore query strings, like the lab's `/api` routes.
+
 ## [0.1.5]
 
 - Recursive search now covers all non-hidden files; data-file results render

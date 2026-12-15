@@ -14,10 +14,14 @@ deliberately no idle timeout. Bound the blast radius with --max-sessions.
 """
 
 import json
+import os
+import shutil
 import socket
 import sys
+import tempfile
 import threading
 import time
+import urllib.parse
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -37,6 +41,14 @@ VERSION = _package_version()
 
 # Refuse absurd bodies before parsing (10 MB of code is never legit).
 MAX_BODY_BYTES = 10 * 1024 * 1024
+MAX_WORKSPACE_FILES = 100      # per seed request
+MAX_WORKSPACE_FILE_BYTES = 1 * 1024 * 1024   # per file
+MAX_WORKSPACE_TOTAL = 5 * 1024 * 1024        # per seed request
+
+# The process cwd is global: every execute must hold this lock while it
+# temporarily chdirs into a session workspace, or concurrent cells would
+# see each other's data directories.
+_EXEC_CWD_LOCK = threading.Lock()
 
 
 class SessionRegistry:
@@ -49,6 +61,8 @@ class SessionRegistry:
     def __init__(self, max_sessions: int = 100):
         self._lock = threading.Lock()
         self._sessions: dict = {}
+        self._workspaces: dict = {}
+        self.root = os.getcwd()   # canonical cwd for relative paths / health
         self.max_sessions = max(1, max_sessions)
 
     def create(self, **kernel_kwargs) -> str:
@@ -63,11 +77,35 @@ class SessionRegistry:
         with self._lock:
             return self._sessions.get(sid)
 
+    def get_workspace(self, sid) -> str | None:
+        with self._lock:
+            return self._workspaces.get(sid)
+
+    def workspace(self, sid) -> str | None:
+        """Per-session data directory (created lazily on first seed)."""
+        with self._lock:
+            if sid not in self._sessions:
+                return None
+            ws = self._workspaces.get(sid)
+        if ws is None:
+            ws = os.path.join(tempfile.gettempdir(), f"py-runner-ws-{sid}")
+            os.makedirs(ws, exist_ok=True)
+            with self._lock:
+                if sid in self._sessions:
+                    self._workspaces[sid] = ws
+                else:
+                    shutil.rmtree(ws, ignore_errors=True)
+                    return None
+        return ws
+
     def delete(self, sid) -> bool:
         with self._lock:
             kernel = self._sessions.pop(sid, None)
+            ws = self._workspaces.pop(sid, None)
         if kernel is None:
             return False
+        if ws:
+            shutil.rmtree(ws, ignore_errors=True)
         try:
             kernel.interrupt()
         except Exception:
@@ -183,15 +221,17 @@ class Handler(BaseHTTPRequestHandler):
 
     # ── routing ──────────────────────────────────────────────────────
     def do_GET(self):
-        if self.path == "/health":
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/health":
             return self._send(
                 200,
-                {"status": "ok", "version": VERSION, "sessions": len(self.registry)},
+                {"status": "ok", "version": VERSION,
+                 "sessions": len(self.registry), "cwd": self.registry.root},
             )
-        if self.path == "/sessions":
+        if path == "/sessions":
             return self._send(200, {"sessions": self.registry.list()})
-        if self.path.startswith("/sessions/") and self.path.endswith("/stats"):
-            sid = self.path[len("/sessions/") : -len("/stats")]
+        if path.startswith("/sessions/") and path.endswith("/stats"):
+            sid = path[len("/sessions/") : -len("/stats")]
             kernel = self.registry.get(sid)
             if kernel is None:
                 return self._send(404, {"error": "unknown session"})
@@ -199,17 +239,23 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404, {"error": "not found"})
 
     def do_POST(self):
-        if self.path == "/sessions":
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/sessions":
             return self._handle_create()
-        if self.path == "/execute":
+        if path == "/execute":
             return self._handle_execute()
-        if self.path == "/interrupt":
+        if path == "/interrupt":
             return self._handle_interrupt()
+        if path.startswith("/sessions/") and path.endswith("/files"):
+            sid = path[len("/sessions/") : -len("/files")]
+            if sid and "/" not in sid:
+                return self._handle_session_files(sid)
         return self._send(404, {"error": "not found"})
 
     def do_DELETE(self):
-        if self.path.startswith("/sessions/"):
-            sid = self.path[len("/sessions/") :]
+        path = urllib.parse.urlparse(self.path).path
+        if path.startswith("/sessions/"):
+            sid = path[len("/sessions/") :]
             if not sid or "/" in sid:
                 return self._send(404, {"error": "not found"})
             if not self.registry.delete(sid):
@@ -247,16 +293,64 @@ class Handler(BaseHTTPRequestHandler):
         kernel = self.registry.get(sid)
         if kernel is None:
             return self._send(404, {"error": "unknown session"})
+        ws = self.registry.get_workspace(sid)
         try:
-            result = kernel.execute(
-                code,
-                timeout=data.get("timeout"),
-                max_output_length=int(data.get("max_output_length", 10000)),
-                max_display_length=int(data.get("max_display_length", 50000)),
-            )
+            # cwd is process-global: serialize executes so one notebook's
+            # data files are never visible (or overwritten) by another's.
+            with _EXEC_CWD_LOCK:
+                prev = os.getcwd()
+                try:
+                    if ws:
+                        os.chdir(ws)
+                    result = kernel.execute(
+                        code,
+                        timeout=data.get("timeout"),
+                        max_output_length=int(data.get("max_output_length", 10000)),
+                        max_display_length=int(data.get("max_display_length", 50000)),
+                    )
+                finally:
+                    if os.getcwd() != prev:
+                        os.chdir(prev)
         except (TypeError, ValueError):
             return self._send(400, {"error": "invalid execute options"})
         return self._send(200, result)
+
+    def _handle_session_files(self, sid: str):
+        """Seed a session's data workspace from an Acode notebook folder."""
+        if self.registry.get(sid) is None:
+            return self._send(404, {"error": "unknown session"})
+        data, err = self._read_json()
+        if err:
+            return self._send(400, {"error": err})
+        files = data.get("files")
+        if not isinstance(files, list) or not files or len(files) > MAX_WORKSPACE_FILES:
+            return self._send(400, {"error": f"need 1–{MAX_WORKSPACE_FILES} files"})
+        ws = self.registry.workspace(sid)
+        if ws is None:
+            return self._send(404, {"error": "unknown session"})
+        ws = os.path.realpath(ws)
+        written, total = [], 0
+        for item in files:
+            if not isinstance(item, dict):
+                return self._send(400, {"error": "each file must be an object"})
+            rel, content = item.get("path"), item.get("content")
+            if not isinstance(rel, str) or not isinstance(content, str):
+                return self._send(400, {"error": "need string path and content"})
+            target = os.path.realpath(os.path.join(ws, rel))
+            if os.path.commonpath([ws, target]) != ws or target == ws:
+                return self._send(400, {"error": f"path escapes workspace: {rel}"})
+            size = len(content.encode("utf-8"))
+            if size > MAX_WORKSPACE_FILE_BYTES or total + size > MAX_WORKSPACE_TOTAL:
+                return self._send(400, {"error": "workspace file too large"})
+            try:
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with open(target, "w", encoding="utf-8") as f:
+                    f.write(content)
+            except Exception as e:
+                return self._send(400, {"error": f"write failed: {e}"})
+            written.append(rel)
+            total += size
+        return self._send(200, {"written": len(written), "cwd": ws})
 
     def _handle_interrupt(self):
         data, err = self._read_json()
@@ -323,10 +417,14 @@ def main(argv=None) -> int:
     parser.add_argument("--host", default="localhost")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--max-sessions", type=int, default=100)
+    parser.add_argument("--dir", default=".",
+                        help="Working directory for kernel code (relative paths)")
     args = parser.parse_args(argv)
 
+    os.chdir(os.path.realpath(args.dir))
     httpd = serve(args.host, args.port, args.max_sessions)
     print(f"py-runner-serve {VERSION} (Python {sys.version.split()[0]})")
+    print(f" * CWD {os.getcwd()} — relative paths in cells resolve here")
     print(f" * Sessions capped at {args.max_sessions}, no idle timeout")
     print(f" * Running on http://{args.host}:{args.port}/ (CTRL+C to quit)", flush=True)
     try:

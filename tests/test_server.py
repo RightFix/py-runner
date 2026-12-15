@@ -1,6 +1,7 @@
 """HTTP server: sessions, execution, errors, caps, CORS."""
 
 import json
+import os
 import sys
 import threading
 import urllib.error
@@ -119,3 +120,53 @@ def test_disconnected_client_is_quiet(monkeypatch):
     """Late responses to cancelled cells must not dump BrokenPipe tracebacks."""
     monkeypatch.setattr(sys, "exc_info", lambda: (BrokenPipeError, None, None))
     assert Handler.handle_error(object(), None, None) is None
+
+
+def test_health_reports_cwd(base_url):
+    with urllib.request.urlopen(base_url + "/health") as r:
+        body = json.load(r)
+    assert body["cwd"] == os.getcwd()
+
+
+def test_session_workspace_seed_and_cwd(base_url):
+    sid = call("POST", base_url + "/sessions", {})[2]["session_id"]
+    status, _, body = call("POST", base_url + f"/sessions/{sid}/files", {
+        "files": [{"path": "data.csv", "content": "a,b\n1,2\n"},
+                  {"path": "sub/note.txt", "content": "hi"}],
+    })
+    assert status == 200
+    ws = body["cwd"]
+    assert body["written"] == 2
+    _, _, r = call("POST", base_url + "/execute", {
+        "session_id": sid,
+        "code": "import os; (os.getcwd(), open('data.csv').read().splitlines()[0],"
+                " open('sub/note.txt').read())",
+    })
+    assert r["error"] is None
+    assert r["display"][0]["data"] == repr((ws, "a,b", "hi"))
+
+    # traversal and absolute paths are jailed to the workspace
+    for bad in ("../evil.txt", "/etc/passwd", "sub/../../x"):
+        assert call("POST", base_url + f"/sessions/{sid}/files",
+                    {"files": [{"path": bad, "content": "x"}]})[0] == 400
+    assert call("DELETE", base_url + f"/sessions/{sid}")[0] == 200
+    assert not os.path.exists(ws)
+
+
+def test_main_dir_flag(tmp_path, monkeypatch):
+    import py_runner.server as mod
+
+    class _Httpd:
+        def serve_forever(self):
+            raise KeyboardInterrupt
+
+        def server_close(self):
+            pass
+
+    monkeypatch.setattr(mod, "serve", lambda *a, **k: _Httpd())
+    orig = os.getcwd()
+    try:
+        assert mod.main(["--dir", str(tmp_path)]) == 0
+        assert os.path.realpath(os.getcwd()) == os.path.realpath(str(tmp_path))
+    finally:
+        os.chdir(orig)
