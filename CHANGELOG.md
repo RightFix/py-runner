@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.5]
+
+- Recursive search now covers all non-hidden files; data-file results render
+  inert with a path hint, like the file browser.
+- Disconnected clients no longer dump `BrokenPipeError` tracebacks into the
+  server console when a cell finishes after its request was cancelled.
+- Documentation/metadata corrected: the core library is stdlib-only, but
+  `python-lsp-server` is a hard dependency for the lab GUI; README intro
+  duplication and stale TestPyPI badge removed.
+
 ## [0.1.4]
 
 - File browser lists all files (csv, py, txt…) instead of only `.ipynb`;

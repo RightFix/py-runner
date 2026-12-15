@@ -1,6 +1,7 @@
 """HTTP server: sessions, execution, errors, caps, CORS."""
 
 import json
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -112,3 +113,9 @@ def test_cors_preflight_and_headers(base_url):
         assert r.headers.get("Access-Control-Allow-Origin") == "*"
     _, headers, _ = call("POST", base_url + "/sessions", {})
     assert headers.get("Access-Control-Allow-Origin") == "*"
+
+
+def test_disconnected_client_is_quiet(monkeypatch):
+    """Late responses to cancelled cells must not dump BrokenPipe tracebacks."""
+    monkeypatch.setattr(sys, "exc_info", lambda: (BrokenPipeError, None, None))
+    assert Handler.handle_error(object(), None, None) is None

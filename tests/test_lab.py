@@ -94,6 +94,8 @@ def test_search(lab):
     assert "a.ipynb" in results and "sub/b.ipynb" in results
     _, _, body = call("GET", base + "/api/search?q=sub%2Fb")
     assert json.loads(body)["results"] == ["sub/b.ipynb"]
+    _, _, body = call("GET", base + "/api/search?q=data.csv")
+    assert json.loads(body)["results"] == ["data.csv"]  # all files, not just notebooks
     assert call("GET", base + "/api/search")[0] == 400
 
 

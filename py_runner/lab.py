@@ -306,7 +306,7 @@ class LabHandler(KernelHandler):
                                "files": sorted(files), "root": self.root})
 
     def _handle_search(self, limit: int = 200, max_dirs: int = 5000):
-        """Recursive .ipynb search under root: GET /api/search?q=text."""
+        """Recursive search of all non-hidden files under root: GET /api/search?q=text."""
         query = parse_qs(urlparse(self.path).query)
         q = (query.get("q") or [""])[0].strip().lower()
         if not q:
@@ -319,7 +319,7 @@ class LabHandler(KernelHandler):
             if seen_dirs > max_dirs:
                 break
             for fn in sorted(filenames):
-                if not fn.endswith(".ipynb") or fn.startswith("."):
+                if fn.startswith("."):
                     continue
                 rel = os.path.relpath(os.path.join(dirpath, fn), self.root)
                 if q in rel.lower():

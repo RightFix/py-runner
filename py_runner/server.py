@@ -148,6 +148,15 @@ class Handler(BaseHTTPRequestHandler):
         self._req_start = time.perf_counter()
         return super().handle_one_request()
 
+    def handle_error(self, request, client_address):
+        # A WebView/browser can disconnect while a cell is still running.
+        # The late response then fails with a broken pipe — routine for a
+        # notebook server, not worth a full traceback in the console.
+        exc = sys.exc_info()[0]
+        if exc and issubclass(exc, (BrokenPipeError, ConnectionResetError)):
+            return
+        super().handle_error(request, client_address)
+
     def log_message(self, fmt, *args):
         # Django runserver style: [29/Sep/2026 12:00:01] "GET /x HTTP/1.1" 200 58
         # BaseHTTPRequestHandler calls us as log_message('"%s" %s %s', requestline, code, size).

@@ -2,18 +2,15 @@
 
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
 [![Python >=3.10](https://img.shields.io/badge/python-%3E%3D3.10-blue.svg)](pyproject.toml)
-[![TestPyPI](https://img.shields.io/badge/TestPyPI-py--runner-green.svg)](https://test.pypi.org/project/py-runner/)
+[![PyPI](https://img.shields.io/pypi/v/py-runner-kernel.svg)](https://pypi.org/project/py-runner-kernel/)
 [![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-blue.svg)](https://rightfix.github.io/py-runner-docs/)
 
 Persistent Python code runner: **string in, JSON out**. A lightweight,
-dependency-free, ipykernel-like execution library — no Jupyter server, no ZMQ,
-no required third-party packages.
+ipykernel-like execution library — no Jupyter server, no ZMQ. The core library
+uses only the standard library; the lab GUI's LSP integration requires
+`python-lsp-server` (installed automatically).
 
 📖 **Full documentation: https://rightfix.github.io/py-runner-docs/**
-
-Persistent Python code runner: **string in, JSON out**. A lightweight,
-dependency-free, ipykernel-like execution library — no Jupyter server, no ZMQ,
-no required third-party packages.
 
 ```python
 from py_runner import Kernel
@@ -32,7 +29,9 @@ print(k.execute("x + 1"))
 pip install py-runner-kernel
 ```
 
-Requires Python >= 3.10. Zero runtime dependencies.
+Requires Python >= 3.10. The core library is standard-library-only; the
+`py-runner lab` GUI additionally requires `python-lsp-server` (pulled in by
+pip) for completion, hover, and diagnostics.
 
 ## Quickstart
 
@@ -87,7 +86,10 @@ JupyterLab-like notebook editor at `http://localhost:8000`: file browser,
 code/markdown cells, run-all/interrupt, rich outputs, per-notebook isolated
 sessions. Run it from an activated virtualenv and executed code sees that
 env's libraries — the kernel pill shows the active `prefix`. Files are jailed
-to `--dir`; localhost only.
+to `--dir`; localhost only (dual-stack IPv4+IPv6). The browser lists all
+non-hidden files (data files are shown for reference; notebooks are openable),
+and relative paths in your cells (`pd.read_csv('data.csv')`) resolve inside
+`--dir`. Completion/hover/lint come from a shared `pylsp` process over `/lsp`.
 
 ## Project structure
 

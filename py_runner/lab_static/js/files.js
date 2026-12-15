@@ -1,6 +1,22 @@
 /* Notebook file browser, navigation + recursive search. */
 import { api } from './api.js';
 
+var notebook = /\.ipynb$/i;
+function isNotebook(name) { return notebook.test(name); }
+
+/* Data file (csv, py, txt…): visible for reference, not openable. */
+function markDataFile(li, name) {
+  li.className = 'file-data';
+  li.title = 'Data file — readable by your code, not a notebook';
+  li.onclick = function () {
+    var hint = document.createElement('span');
+    hint.className = 'file-hint';
+    hint.textContent = " (use in code: '" + name + "')";
+    li.appendChild(hint);
+    setTimeout(function () { hint.remove(); }, 2500);
+  };
+}
+
 /* List one directory: subdirs for navigation, all files (notebooks openable). */
 export async function refreshFiles(ul, dir, currentPath, onOpen, onEnterDir) {
   var list = await api('GET', '/files?path=' + encodeURIComponent(dir || ''));
@@ -24,29 +40,20 @@ export async function refreshFiles(ul, dir, currentPath, onOpen, onEnterDir) {
   (list.files || []).forEach(function (f) {
     var li = document.createElement('li');
     var name = f.split('/').pop();
-    if (/\.ipynb$/i.test(name)) {
+    if (isNotebook(name)) {
       li.textContent = '📓 ' + name;
       if (f === currentPath) li.className = 'active';
       li.onclick = function () { onOpen(f); };
     } else {
-      /* Data file (csv, py, txt…): visible for reference, not openable. */
       li.textContent = '📄 ' + name;
-      li.className = 'file-data';
-      li.title = 'Data file — readable by your code, not a notebook';
-      li.onclick = function () {
-        var hint = document.createElement('span');
-        hint.className = 'file-hint';
-        hint.textContent = " (use in code: '" + name + "')";
-        li.appendChild(hint);
-        setTimeout(function () { hint.remove(); }, 2500);
-      };
+      markDataFile(li, name);
     }
     ul.appendChild(li);
   });
   return list.path;
 }
 
-/* Recursive filename search across the whole root. */
+/* Recursive filename search across the whole root (all file types). */
 export function searchNotebooks(q) {
   return api('GET', '/search?q=' + encodeURIComponent(q));
 }
@@ -61,8 +68,13 @@ export function renderSearchResults(ul, results, truncated, onOpen) {
   }
   results.forEach(function (f) {
     var item = document.createElement('li');
-    item.textContent = '📓 ' + f;
-    item.onclick = function () { onOpen(f); };
+    if (isNotebook(f)) {
+      item.textContent = '📓 ' + f;
+      item.onclick = function () { onOpen(f); };
+    } else {
+      item.textContent = '📄 ' + f;
+      markDataFile(item, f.split('/').pop());
+    }
     ul.appendChild(item);
   });
   if (truncated) {
