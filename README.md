@@ -115,7 +115,7 @@ uv publish --publish-url https://test.pypi.org/legacy/  # trial run
 ## HTTP server
 
 ```bash
-py-runner-serve --host localhost --port 8000 --max-sessions 100
+py-runner-serve --host localhost --port 8000 --max-sessions 100 --dir ./notebooks
 ```
 
 ```bash
@@ -133,6 +133,10 @@ curl -s -X DELETE localhost:8000/sessions/$S             # destroy session
 Sessions are server-generated UUIDs, live until deleted (no idle timeout),
 and isolated per ID. Kernels default to `allow_shell=false, allow_pip=false`;
 pass `{"allow_shell": true}` to `POST /sessions` to relax per session.
+`--dir` pins the cwd for relative paths. `POST /sessions/{id}/files` accepts
+`{"files": [{"path": "data.csv", "content": "..."}]}` to seed a jailed
+per-session workspace that `/execute` uses as its cwd — used by jupyter-acode
+to make notebook data files visible to kernel code.
 
 ## License
 

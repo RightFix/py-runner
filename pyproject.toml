@@ -1,6 +1,6 @@
 [project]
 name = "py-runner-kernel"
-version = "0.1.5"
+version = "0.1.6"
 description = "Persistent Python code runner: string in, JSON out. Lightweight ipykernel-like execution library (stdlib core) with HTTP server and notebook GUI."
 readme = "README.md"
 license = "AGPL-3.0-or-later"

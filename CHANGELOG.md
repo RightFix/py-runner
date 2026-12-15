@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.6]
 
 - **Acode workspace bridge**: `py-runner-serve --dir DIR` pins the server's cwd
   (like `py-runner lab`); `/health` now reports `cwd`.
